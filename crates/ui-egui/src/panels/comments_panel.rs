@@ -530,7 +530,15 @@ fn card(ui: &mut egui::Ui, view: &mut DocView, context: CardContext<'_>) -> Opti
                                 edit = Some(e);
                             }
                         } else {
-                            widgets::wrapped_text(ui, r.contents.as_deref().unwrap_or(""), theme::regular(12.5), t.text, false);
+                            let text = widgets::wrapped_text(ui, r.contents.as_deref().unwrap_or(""), theme::regular(12.5), t.text, false);
+                            // A double-click on a reply's text edits it, as on the comment's.
+                            // (Only on the selected card: elsewhere a click selects the card.)
+                            if selected && allowed && !r.locked && !r.grouped {
+                                let hit = ui.interact(text.rect, ui.scope_id().with(("reply-body", reply_key)), Sense::click());
+                                if hit.double_clicked() {
+                                    view.comments.open_editor(r.page, r.index, r.contents.clone().unwrap_or_default());
+                                }
+                            }
                         }
                     });
                 });

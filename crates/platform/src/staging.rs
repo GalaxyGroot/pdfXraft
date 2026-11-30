@@ -257,13 +257,37 @@ fn preserve_target_xattrs(path: &Path, staged: &std::fs::File) -> std::io::Resul
             continue;
         }
         let name = std::ffi::CString::new(name).map_err(|_| std::io::Error::other("invalid extended attribute name"))?;
-        let size = fgetxattr(&source, &name, &mut [] as &mut [u8])?;
+        // macOS answers ERANGE (os error 34) for attributes it manages itself and will not read
+        // or write through this interface (system bookkeeping such as compression data). Those
+        // are not document metadata: skip the one attribute and keep saving.
+        let size = match fgetxattr(&source, &name, &mut [] as &mut [u8]) {
+            Ok(size) => size,
+            Err(Errno::RANGE) => {
+                log::warn!("skipped extended attribute {name:?}: not readable");
+                continue;
+            }
+            Err(e) => return Err(e.into()),
+        };
         if size > MAX_VALUE_BYTES || size > MAX_TOTAL_BYTES.saturating_sub(total) {
             return Err(std::io::Error::other("extended attributes exceed the 16 MiB per-value or 64 MiB total limit"));
         }
         // Resource forks may return a prefix instead of ERANGE on growth; check the size again.
-        let value = read_xattr_value(size, |buffer| Ok(fgetxattr(&source, &name, buffer)?))?;
-        fsetxattr(staged, &name, &value, XattrFlags::empty())?;
+        let value = match read_xattr_value(size, |buffer| Ok(fgetxattr(&source, &name, buffer)?)) {
+            Ok(value) => value,
+            Err(e) if e.raw_os_error() == Some(Errno::RANGE.raw_os_error()) => {
+                log::warn!("skipped extended attribute {name:?}: not readable");
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        match fsetxattr(staged, &name, &value, XattrFlags::empty()) {
+            Ok(()) => {}
+            Err(Errno::RANGE) => {
+                log::warn!("skipped extended attribute {name:?}: not writable");
+                continue;
+            }
+            Err(e) => return Err(e.into()),
+        }
         total = total.saturating_add(value.len());
     }
     Ok(())
