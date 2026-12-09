@@ -7,6 +7,9 @@ pub(crate) enum Action {
     Close(u64),
     Reopen,
     Reveal(DocId),
+    /// Move a saved document to a window of its own: another copy of the app opens the file and
+    /// the tab closes here.
+    NewWindow(DocId),
     /// Split right (or down) with a tab, by its view key.
     Split {
         tab: u64,
@@ -45,6 +48,26 @@ impl crate::PdfCraftApp {
                     }
                 }
             }
+            Action::NewWindow(id) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    // The new window reads the file from disk, so unsaved edits would be lost.
+                    let path = self.session.get(id).filter(|d| !d.dirty).and_then(|d| d.path.clone());
+                    match path {
+                        Some(path) => match open_in_new_window(std::path::Path::new(&path)) {
+                            Ok(()) => {
+                                if let Some(i) = self.views.iter().position(|v| v.id == id) {
+                                    self.request_close_tab(i);
+                                }
+                            }
+                            Err(e) => self.notify_error(e),
+                        },
+                        None => self.notify_error("Save the document first to open it in a new window"),
+                    }
+                }
+                #[cfg(target_arch = "wasm32")]
+                let _ = id;
+            }
             Action::Reveal(id) => {
                 #[cfg(not(target_arch = "wasm32"))]
                 if let Some(path) = self.session.get(id).and_then(|d| d.path.clone())
@@ -57,6 +80,24 @@ impl crate::PdfCraftApp {
             }
         }
     }
+}
+
+/// Start another copy of this app showing `path` in a window of its own (`--new-window` keeps it
+/// from handing the file back to the running one).
+#[cfg(not(target_arch = "wasm32"))]
+fn open_in_new_window(path: &std::path::Path) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("Could not start a new window: {e}"))?;
+    // Absolute, so a name starting with '-' can't be taken for an option.
+    let path = std::path::absolute(path).map_err(|e| e.to_string())?;
+    std::process::Command::new(exe)
+        .arg("--new-window")
+        .arg(path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Could not start a new window: {e}"))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
