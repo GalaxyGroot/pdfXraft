@@ -247,6 +247,26 @@ pub fn desktop_grab(ctx: &egui::Context, command: egui::ViewportCommand) {
     ctx.request_repaint();
 }
 
+/// Note that the window's maximized or full-screen state changed since the last input, and if so
+/// arrange for a button release to go to egui (see `release_after_desktop_grab`). The system
+/// animates a zoom (the title-bar double-click, the green button) and keeps the mouse-up that
+/// ended it, so egui would think the button still held and every click in the tab strip would be
+/// ignored until a click inside the window (macOS). Returns whether the state changed.
+pub fn note_window_state(ctx: &egui::Context) -> bool {
+    let state = ctx.input(|i| (i.viewport().maximized.unwrap_or(false), i.viewport().fullscreen.unwrap_or(false)));
+    let id = egui::Id::new("window_controls_last_state");
+    let last = ctx.data_mut(|d| {
+        let last = d.get_temp::<(bool, bool)>(id);
+        d.insert_temp(id, state);
+        last
+    });
+    let changed = last.is_some_and(|last| last != state);
+    if changed {
+        ctx.data_mut(|d| d.insert_temp(grab_id(), ()));
+    }
+    changed
+}
+
 /// After `desktop_grab`, add the primary button's release to the next input, unless it brings one.
 /// The release goes before the input's first press (the next resize or move, or a click), which
 /// egui would otherwise end straight away; a release after that press is the press's own. It also
@@ -341,6 +361,29 @@ mod tests {
         for (_, r) in super::zones(Rect::from_min_size(Pos2::ZERO, egui::vec2(20.0, 20.0)), 5.0, 16.0) {
             assert!(r.width() >= 0.0 && r.height() >= 0.0);
         }
+    }
+
+    #[test]
+    fn a_zoom_gives_egui_the_button_release_the_system_kept() {
+        let ctx = egui::Context::default();
+        let frame = |maximized: bool, events: Vec<egui::Event>| {
+            let mut raw = egui::RawInput { events, ..Default::default() };
+            let info = egui::ViewportInfo { maximized: Some(maximized), ..Default::default() };
+            raw.viewports.insert(egui::ViewportId::ROOT, info);
+            let changed = super::note_window_state(&ctx);
+            super::release_after_desktop_grab(&ctx, &mut raw);
+            let releases = raw.events.iter().filter(|e| matches!(e, egui::Event::PointerButton { pressed: false, .. })).count();
+            ctx.run_ui(raw, |_| {}).textures_delta.clear();
+            (changed, releases)
+        };
+        assert_eq!(frame(false, vec![]), (false, 0), "the first input only records the state");
+        assert_eq!(frame(false, vec![]), (false, 0));
+        // egui reports the state a frame late: the hook sees what the last frame ended with.
+        assert_eq!(frame(true, vec![]), (false, 0));
+        assert_eq!(frame(true, vec![]), (true, 1), "maximizing brings the kept release");
+        assert_eq!(frame(true, vec![]), (false, 0), "only once");
+        assert_eq!(frame(false, vec![]), (false, 0));
+        assert_eq!(frame(false, vec![]), (true, 1), "and restoring too");
     }
 
     #[test]

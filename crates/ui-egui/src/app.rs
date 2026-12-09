@@ -544,6 +544,7 @@ impl eframe::App for PdfCraftApp {
     /// page grid can show (and use) the gap under it.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         // The button's release a window move or resize kept from egui.
+        window_controls::note_window_state(ctx);
         window_controls::release_after_desktop_grab(ctx, raw);
         // The wheel after Alt+Tab back, before the mouse has moved (#1518).
         let known = ctx.input(|i| i.pointer.latest_pos().is_some());
