@@ -165,6 +165,7 @@ fn dialogs(app: &mut PdfCraftApp, ctx: &egui::Context) {
             Dialog::Shortcuts => (ui.ctx().content_rect().width() - 80.0).clamp(520.0, 1100.0),
             Dialog::Keybindings => 760.0,
             Dialog::PinTool => 540.0,
+            Dialog::ToolbarTools => 480.0,
             _ => 520.0,
         });
         if dialog_body(ui, app, dialog, &mut req) {
@@ -540,6 +541,11 @@ fn dialog_body(ui: &mut egui::Ui, app: &mut PdfCraftApp, dialog: Dialog, req: &m
         }
         Dialog::PinTool => {
             if !dialog_pin_tool(ui, app, req) {
+                return false;
+            }
+        }
+        Dialog::ToolbarTools => {
+            if !dialog_toolbar_tools(ui, app, req) {
                 return false;
             }
         }
@@ -1490,8 +1496,8 @@ fn dialog_preferences(ui: &mut egui::Ui, app: &mut PdfCraftApp, req: &mut Pendin
     preferences_scroll(ui, max, |ui| preferences::preferences_body(ui, app, &t));
     // A button in the settings that opens another window (Customize keys) names it in `app.dialog`;
     // a dialog hands over through `req.next`, or `finish_close` puts Preferences back.
-    if app.dialog == Some(Dialog::Keybindings) {
-        req.next = Some(Dialog::Keybindings);
+    if let Some(next @ (Dialog::Keybindings | Dialog::ToolbarTools)) = app.dialog {
+        req.next = Some(next);
     }
     req.close = preferences::preferences_buttons(ui);
     false
@@ -1877,6 +1883,35 @@ fn dialog_about(ui: &mut egui::Ui, _req: &mut Pending) -> bool {
     true
 }
 
+/// `Dialog::ToolbarTools` content (Preferences ▸ Toolbar tools…): the tools the floating toolbar
+/// shows after its fixed buttons, ticked from every command. The same list as the toolbar's gear.
+fn dialog_toolbar_tools(ui: &mut egui::Ui, app: &mut PdfCraftApp, req: &mut Pending) -> bool {
+    let t = Tokens::get(ui.ctx());
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(tl!("Toolbar tools")).font(theme::semibold(18.0)));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if widgets::ghost_button(ui, "x", tl!("Close")).clicked() {
+                req.close = true;
+            }
+        });
+    });
+    ui.add_space(4.0);
+    ui.label(egui::RichText::new(tl!("Tick what you want on the floating toolbar at the side of the page.")).color(t.text_muted));
+    ui.add_space(10.0);
+    ui.label(egui::RichText::new(tl!("Built-in buttons")).font(theme::semibold(13.0)));
+    ui.add_space(6.0);
+    app.hotbar.built_in_list(ui);
+    ui.add_space(10.0);
+    ui.label(egui::RichText::new(tl!("More tools")).font(theme::semibold(13.0)));
+    ui.add_space(6.0);
+    app.hotbar.tool_list(ui, &t, 260.0);
+    ui.add_space(6.0);
+    if ui.add_enabled(!app.hotbar.tools.is_empty(), egui::Button::new(tl!("Remove all"))).clicked() {
+        app.hotbar.tools.clear();
+    }
+    true
+}
+
 fn dialog_pin_tool(ui: &mut egui::Ui, app: &mut PdfCraftApp, req: &mut Pending) -> bool {
     let t = Tokens::get(ui.ctx());
     ui.horizontal(|ui| {
@@ -1980,7 +2015,7 @@ fn dialog_footer(ui: &mut egui::Ui, app: &mut PdfCraftApp, dialog: Dialog, req: 
                     req.recover = Some(false);
                     req.close = true;
                 }
-            } else if dialog == Dialog::PinTool {
+            } else if matches!(dialog, Dialog::PinTool | Dialog::ToolbarTools) {
                 if widgets::pill_button(ui, tl!("Done"), true).clicked() {
                     req.close = true;
                 }

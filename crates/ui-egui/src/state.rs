@@ -108,6 +108,8 @@ pub enum Dialog {
     Shortcuts,
     /// Preferences ▸ Customize keys: the extra keyboard shortcuts and their keys.
     Keybindings,
+    /// Preferences ▸ Toolbar tools: the tools the floating toolbar shows after its fixed buttons.
+    ToolbarTools,
     Split,
     /// Pages ▸ Number pages… (page labels).
     NumberPages,

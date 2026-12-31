@@ -11,6 +11,9 @@ use crate::{PdfCraftApp, QuickTool, comments, icons, theme, theme::Tokens};
 #[serde(default)]
 pub(crate) struct Hotbar {
     pub tools: Vec<String>,
+    /// The built-in buttons (`BUILT_IN`) the user took off the toolbar.
+    #[serde(default)]
+    pub hidden: Vec<String>,
     /// Position as a fraction of the available travel, so resizing keeps the bar visible.
     pub position: [f32; 2],
     pub vertical: bool,
@@ -64,11 +67,23 @@ impl Hotbar {
     }
 }
 
+/// The toolbar's built-in buttons, by the name saved with the choice, and what each is called.
+pub(crate) const BUILT_IN: [(&str, &str); 7] = [
+    ("select", "Select"),
+    ("hand", "Hand"),
+    ("crop", "Crop pages"),
+    ("comment", "Comment"),
+    ("highlight", "Highlight"),
+    ("draw", "Draw"),
+    ("fill_sign", "Fill & Sign"),
+];
+
 impl Default for Hotbar {
     /// Create a default vertical floating hotbar positioned in the document margin.
     fn default() -> Self {
         Self {
             tools: Vec::new(),
+            hidden: Vec::new(),
             position: [0.0, 0.0],
             vertical: true,
             button_size: 32.0,
@@ -94,6 +109,7 @@ impl Hotbar {
         }
         let mut seen = std::collections::HashSet::new();
         self.tools.retain(|id| command(id).is_some() && seen.insert(id.clone()));
+        self.hidden.retain(|id| BUILT_IN.iter().any(|(name, _)| name == id));
         for coordinate in &mut self.position {
             *coordinate = if coordinate.is_finite() { coordinate.clamp(0.0, 1.0) } else { 0.5 };
         }
@@ -114,6 +130,25 @@ impl Hotbar {
             self.placed = false;
         } else {
             self.placed = true;
+        }
+    }
+
+    /// Whether the built-in button `name` is on the toolbar.
+    pub(crate) fn shows(&self, name: &str) -> bool {
+        !self.hidden.iter().any(|h| h == name)
+    }
+
+    /// A checkbox for each built-in button: ticked buttons are on the toolbar.
+    pub(crate) fn built_in_list(&mut self, ui: &mut egui::Ui) {
+        ui.spacing_mut().item_spacing.y = 5.0;
+        for (name, label) in BUILT_IN {
+            let mut on = self.shows(name);
+            if ui.add(crate::widgets::checkbox(&mut on, tl!(label))).changed() {
+                self.hidden.retain(|h| h != name);
+                if !on {
+                    self.hidden.push(name.to_owned());
+                }
+            }
         }
     }
 
@@ -251,22 +286,27 @@ fn tool_buttons(ui: &mut egui::Ui, app: &PdfCraftApp, tools: &[String], cell: f3
 }
 
 /// Render core quick tools: Select, Hand, Comment groups, Edit text, and Fill & Sign.
-fn core_tool_buttons(ui: &mut egui::Ui, app: &mut PdfCraftApp, cell: f32, popup_align: egui::RectAlign, t: &Tokens) {
-    if icons::button(ui, "mouse-pointer-2", cell, app.quick_tool == QuickTool::Select, tl!("Select (V)")).clicked() {
+fn core_tool_buttons(ui: &mut egui::Ui, app: &mut PdfCraftApp, bar: &Hotbar, cell: f32, popup_align: egui::RectAlign, t: &Tokens) {
+    if bar.shows("select") && icons::button(ui, "mouse-pointer-2", cell, app.quick_tool == QuickTool::Select, tl!("Select (V)")).clicked() {
         app.quick_tool = QuickTool::Select;
     }
-    if icons::button(ui, "hand", cell, app.quick_tool == QuickTool::Hand, tl!("Hand (P)")).clicked() {
+    if bar.shows("hand") && icons::button(ui, "hand", cell, app.quick_tool == QuickTool::Hand, tl!("Hand (P)")).clicked() {
         app.quick_tool = QuickTool::Hand;
     }
     let may_crop = command("page.crop").is_some_and(|spec| app.command_enabled(spec));
-    ui.add_enabled_ui(may_crop, |ui| {
-        if icons::button(ui, "crop", cell, app.quick_tool == QuickTool::Crop, tl!("Crop pages")).clicked() {
-            app.execute("page.crop");
-        }
-    });
+    if bar.shows("crop") {
+        ui.add_enabled_ui(may_crop, |ui| {
+            if icons::button(ui, "crop", cell, app.quick_tool == QuickTool::Crop, tl!("Crop pages")).clicked() {
+                app.execute("page.crop");
+            }
+        });
+    }
     // Comment ▸, Highlight ▸, Draw ▸ (Acrobat's comment toolbar groups). Clicking a
     // group selects its last-used tool; clicking it again opens the flyout.
     for g in 0..comments::GROUPS.len() {
+        if !bar.shows(["comment", "highlight", "draw"].get(g).copied().unwrap_or("comment")) {
+            continue;
+        }
         let current = app.comment_prefs.group_tool[g];
         let active = matches!(app.quick_tool, QuickTool::Comment(t) if t.group() == g);
         // The tooltip names the key (S, U, D) that runs this button's tool; the accessible name stays the tool's.
@@ -330,7 +370,10 @@ fn core_tool_buttons(ui: &mut egui::Ui, app: &mut PdfCraftApp, cell: f32, popup_
             }
         }
     }
-    // Fill & Sign ▸ (text, marks, date, signature).
+    // Fill & Sign ▸ (text, marks, date, signature): the last button.
+    if !bar.shows("fill_sign") {
+        return;
+    }
     let current_fill = match app.quick_tool {
         QuickTool::Fill(f) => Some(f),
         _ => None,
@@ -719,7 +762,7 @@ pub(crate) fn show(app: &mut PdfCraftApp, area: Rect, page_left: Option<f32>, ui
                         let remaining = ui.available_height().max(cell);
                         egui::ScrollArea::vertical().max_height(remaining).show(ui, |ui| {
                             ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
-                                core_tool_buttons(ui, app, cell, popup_align, &t);
+                                core_tool_buttons(ui, app, &bar, cell, popup_align, &t);
                                 active_tool_controls(ui, app, &t, true);
                                 if !bar.tools.is_empty() {
                                     ui.separator();
@@ -735,7 +778,7 @@ pub(crate) fn show(app: &mut PdfCraftApp, area: Rect, page_left: Option<f32>, ui
                         let remaining = ui.available_width().max(cell);
                         egui::ScrollArea::horizontal().max_height(cell).max_width(remaining).show(ui, |ui| {
                             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                core_tool_buttons(ui, app, cell, popup_align, &t);
+                                core_tool_buttons(ui, app, &bar, cell, popup_align, &t);
                                 active_tool_controls(ui, app, &t, false);
                                 if !bar.tools.is_empty() {
                                     ui.separator();
@@ -777,7 +820,7 @@ pub(crate) fn show(app: &mut PdfCraftApp, area: Rect, page_left: Option<f32>, ui
                         let max_tools_length = (bounds.height() - fixed_overhead).max(cell);
                         egui::ScrollArea::vertical().max_height(max_tools_length).show(ui, |ui| {
                             ui.with_layout(layout, |ui| {
-                                core_tool_buttons(ui, app, cell, popup_align, &t);
+                                core_tool_buttons(ui, app, &bar, cell, popup_align, &t);
                                 active_tool_controls(ui, app, &t, true);
                                 if !bar.tools.is_empty() {
                                     ui.separator();
@@ -787,7 +830,7 @@ pub(crate) fn show(app: &mut PdfCraftApp, area: Rect, page_left: Option<f32>, ui
                         });
                         settings_clicked |= settings_button(ui, cell, &mut picker_open);
                     } else {
-                        core_tool_buttons(ui, app, cell, popup_align, &t);
+                        core_tool_buttons(ui, app, &bar, cell, popup_align, &t);
                         active_tool_controls(ui, app, &t, false);
                         if !bar.tools.is_empty() {
                             ui.separator();
@@ -931,7 +974,15 @@ pub(crate) fn show(app: &mut PdfCraftApp, area: Rect, page_left: Option<f32>, ui
             ui.separator();
             ui.add_space(10.0);
 
-            // Section 2: Add Tools to Hotbar
+            // Section 2: the built-in buttons
+            ui.label(egui::RichText::new(tl!("Built-in buttons")).size(13.0).strong().color(t.text));
+            ui.add_space(8.0);
+            bar.built_in_list(ui);
+            ui.add_space(12.0);
+            ui.separator();
+            ui.add_space(10.0);
+
+            // Section 3: Add Tools to Hotbar
             ui.label(egui::RichText::new(tl!("Add Tools to Hotbar")).size(13.0).strong().color(t.text));
             ui.add_space(8.0);
 

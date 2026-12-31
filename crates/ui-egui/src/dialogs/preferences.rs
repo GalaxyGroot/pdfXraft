@@ -898,22 +898,19 @@ fn scrolling(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens, ctx: &mut Pre
         tl!("Single keys beside the usual ones: h j k l scroll, Space and b a screen forward and back, g and G go to a page (12g), comma and period turn pages, / and ? search forward and backward in a bar at the bottom, n and N go on, m t T keep places, W H F fit, z zoom (150z), [ ] rotate, I invert colours. Space then goes forward a screen instead of holding the Hand tool, which is on P."),
         t,
     );
-    // The floating toolbar's own tools: the same list as the gear on the toolbar.
+    // The floating toolbar's own tools, chosen in a window of their own.
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         ctx.label_primary(ui, tl!("Toolbar tools"), t);
-        let extra = !app.hotbar.tools.is_empty();
-        if ui.add_enabled(extra, egui::Button::new(tl!("Remove all")).small()).clicked() {
-            app.hotbar.tools.clear();
+        if crate::widgets::pill_button(ui, tl!("Choose tools…"), false).clicked() {
+            app.dialog = Some(crate::Dialog::ToolbarTools);
         }
     });
     ctx.label_secondary(
         ui,
-        tl!("Tick the tools to show on the floating toolbar, after its fixed buttons (Select, Hand, Crop, comments and Fill & Sign). The gear at the bottom of the toolbar opens the same list."),
+        tl!("Choose the buttons and tools of the floating toolbar at the side of the page. The gear at the bottom of the toolbar opens the same choices."),
         t,
     );
-    ui.add_space(4.0);
-    app.hotbar.tool_list(ui, t, 180.0);
 }
 
 /// Content for Card 4: Identity
