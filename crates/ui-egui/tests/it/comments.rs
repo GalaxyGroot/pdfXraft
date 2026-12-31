@@ -5849,3 +5849,19 @@ fn properties_dialog_makes_the_text_box_font_size_default() {
         assert_eq!(font_size_of_last(&fresh).font_size, Some(size), "{quick}: the default font size persisted");
     }
 }
+
+/// S is the sticky note, U the highlighter and D the pencil, whichever tool the toolbar last used
+/// in their group: using a text box made it the "S" tool, and the sticky note had no key.
+#[test]
+fn the_comment_tool_keys_run_their_own_tools_not_the_last_one_used() {
+    use pdfcraft_ui_egui::comments::CommentTool;
+    let mut h = harness(|app| {
+        app.comment_prefs.group_tool = [CommentTool::TextBox, CommentTool::Underline, CommentTool::Rectangle];
+    });
+    for (key, tool) in [(egui::Key::S, CommentTool::Note), (egui::Key::U, CommentTool::Highlight), (egui::Key::D, CommentTool::Ink)] {
+        h.state_mut().quick_tool = QuickTool::Select;
+        h.key_press(key);
+        h.run_steps(2);
+        assert_eq!(h.state().quick_tool, QuickTool::Comment(tool), "{key:?}");
+    }
+}

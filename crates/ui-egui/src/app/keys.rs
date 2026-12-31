@@ -1,6 +1,13 @@
 use super::*;
 use crate::page_keys::PageKeys;
 
+/// The comment tool each plain key runs, whichever tool the toolbar shows for its group.
+pub(crate) const COMMENT_TOOL_KEYS: [(egui::Key, crate::comments::CommentTool); 3] = [
+    (egui::Key::S, crate::comments::CommentTool::Note),
+    (egui::Key::U, crate::comments::CommentTool::Highlight),
+    (egui::Key::D, crate::comments::CommentTool::Ink),
+];
+
 impl PdfCraftApp {
     pub(super) fn shortcuts(&mut self, ctx: &egui::Context) {
         use egui::Key;
@@ -136,13 +143,14 @@ impl PdfCraftApp {
             self.quick_tool = QuickTool::Select;
             self.space_hand = None;
         }
-        // The comment tools: S is the sticky note, U highlights and D draws. Each runs what its toolbar
-        // button runs: the tool last used in its group (the sticky note, the highlighter and the
-        // pencil to begin with). Only with a document open, and only a tool that may run.
+        // The comment tools: S is the sticky note, U highlights and D draws, always those tools and
+        // not the tool last used in the group (using a text box from the toolbar made it the "S"
+        // tool, and the sticky note lost its key until it was picked again). Only with a document
+        // open, and only a tool that may run.
         if self.active.is_some() {
-            for (group, key) in [(0, Key::S), (1, Key::U), (2, Key::D)] {
+            for (key, tool) in COMMENT_TOOL_KEYS {
                 if keys.pressed(ctx, key) {
-                    let command = self.comment_prefs.group_tool[group].command();
+                    let command = tool.command();
                     if pdfcraft_engine::commands::command(command).is_some_and(|spec| self.command_enabled(spec)) {
                         self.execute(command);
                     }

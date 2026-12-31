@@ -13,7 +13,7 @@ mod control;
 mod files;
 mod frame;
 mod input;
-mod keys;
+pub(crate) mod keys;
 mod links;
 mod prefs;
 mod window;

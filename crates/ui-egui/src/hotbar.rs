@@ -117,6 +117,50 @@ impl Hotbar {
         }
     }
 
+    /// The search box and the list of every tool with a checkbox: the ones ticked are the toolbar's
+    /// extra tools, in the order they were ticked. Shared by the toolbar's own picker and
+    /// Preferences.
+    pub(crate) fn tool_list(&mut self, ui: &mut egui::Ui, t: &Tokens, max_height: f32) {
+        // Search bar pill
+        let search_frame = egui::Frame::NONE
+            .fill(t.field)
+            .stroke(Stroke::new(1.0, t.border))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(egui::Margin::symmetric(10, 6));
+        search_frame.show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.add(icons::image("search", 14.0, t.text_faint));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.search)
+                        .hint_text(tl!("Search all tools…"))
+                        .frame(egui::Frame::NONE)
+                        .desired_width(ui.available_width()),
+                );
+            });
+        });
+
+        ui.add_space(8.0);
+
+        // Scrollable tools list with checkboxes
+        egui::ScrollArea::vertical().id_salt("hotbar-tool-list").max_height(max_height).auto_shrink([false, false]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 5.0;
+            for spec in COMMANDS {
+                if !matches_search(spec, &self.search) {
+                    continue;
+                }
+                let mut selected = self.tools.iter().any(|id| id == spec.id);
+                if ui.add(crate::widgets::checkbox(&mut selected, tl!(spec.label))).changed() {
+                    if selected {
+                        self.tools.push(spec.id.to_owned());
+                    } else {
+                        self.tools.retain(|id| id != spec.id);
+                    }
+                }
+            }
+        });
+    }
+
     /// Parse and validate a comma-separated list of command identifiers for the hotbar.
     pub fn set_tools(&mut self, value: &str) -> Result<(), String> {
         let tools: Vec<String> = value.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect();
@@ -226,7 +270,8 @@ fn core_tool_buttons(ui: &mut egui::Ui, app: &mut PdfCraftApp, cell: f32, popup_
         let current = app.comment_prefs.group_tool[g];
         let active = matches!(app.quick_tool, QuickTool::Comment(t) if t.group() == g);
         // The tooltip names the key (S, U, D) that runs this button's tool; the accessible name stays the tool's.
-        let key = ["S", "U", "D"].get(g).copied().unwrap_or("");
+        // (Only while the button shows that tool: S is the sticky note, not the group's last tool.)
+        let key = crate::app::keys::COMMENT_TOOL_KEYS.get(g).filter(|(_, tool)| *tool == current).map_or("", |(key, _)| key.name());
         let tip = if key.is_empty() { tl!(current.label()).to_string() } else { format!("{} ({key})", tl!(current.label())) };
         let resp = icons::labeled_button(ui, current.icon(), cell, active, tl!(current.label()), &tip);
         if comments::GROUPS[g].len() == 1 {
@@ -890,45 +935,8 @@ pub(crate) fn show(app: &mut PdfCraftApp, area: Rect, page_left: Option<f32>, ui
             ui.label(egui::RichText::new(tl!("Add Tools to Hotbar")).size(13.0).strong().color(t.text));
             ui.add_space(8.0);
 
-            // Search bar pill
-            let search_frame = egui::Frame::NONE
-                .fill(t.field)
-                .stroke(Stroke::new(1.0, t.border))
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(egui::Margin::symmetric(10, 6));
-            search_frame.show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    ui.add(icons::image("search", 14.0, t.text_faint));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut bar.search)
-                            .hint_text(tl!("Search all tools…"))
-                            .frame(egui::Frame::NONE)
-                            .desired_width(ui.available_width()),
-                    );
-                });
-            });
-
-            ui.add_space(8.0);
-
-            // Scrollable tools list with checkboxes
             let max_list_height = (screen.height() - 340.0).clamp(120.0, 220.0);
-            egui::ScrollArea::vertical().max_height(max_list_height).auto_shrink([false, false]).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 5.0;
-                for spec in COMMANDS {
-                    if !matches_search(spec, &bar.search) {
-                        continue;
-                    }
-                    let mut selected = bar.tools.iter().any(|id| id == spec.id);
-                    if ui.add(crate::widgets::checkbox(&mut selected, tl!(spec.label))).changed() {
-                        if selected {
-                            bar.tools.push(spec.id.to_owned());
-                        } else {
-                            bar.tools.retain(|id| id != spec.id);
-                        }
-                    }
-                }
-            });
+            bar.tool_list(ui, &t, max_list_height);
         });
     let clicked_outside = was_picker_open
         && !settings_clicked
