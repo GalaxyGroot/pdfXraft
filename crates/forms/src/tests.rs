@@ -4536,6 +4536,25 @@ fn the_field_appearance_cache_redraws_only_what_changed() {
     assert!(ap(&copy, &field(&fields(&copy), "a").widgets[0]).contains("(Value A) Tj"), "a reuses its drawing");
 }
 
+/// Opening a file reads its form once for the form list and hands the same fields to the display
+/// copy, instead of reading it again (on a large file the second reading is a tenth of opening).
+/// Drawing from fields already read reads nothing more and draws exactly what reading them does.
+#[test]
+fn drawing_from_fields_already_read_reads_no_form_and_draws_the_same() {
+    let doc = left_to_the_viewer(true);
+    let known = fields(&doc);
+    let before = form_reads();
+    let given = with_known_fields_appearances(&doc, known, &mut FieldAppearanceCache::default()).expect("fields to draw");
+    assert_eq!(form_reads(), before, "the fields it was given are not read again");
+    let read = with_field_appearances_cached(&doc, &mut FieldAppearanceCache::default()).expect("fields to draw");
+    assert_eq!(form_reads(), before + 1, "without them it reads the form once");
+    let (given_objects, read_objects) = (given.object_numbers(), read.object_numbers());
+    assert_eq!(given_objects, read_objects, "the same objects were added");
+    for num in given_objects {
+        assert_eq!(format!("{:?}", given.get(ObjRef::new(num, 0))), format!("{:?}", read.get(ObjRef::new(num, 0))), "object {num} is the same");
+    }
+}
+
 /// #3470: each kind of input a field's drawing depends on invalidates its cached appearance when
 /// it changes, wherever it lives: the parent field's value, the form's `/DA`, an indirect `/MK`
 /// and a `/DR` font. Field H is a parent with one kid widget; I is a plain field.

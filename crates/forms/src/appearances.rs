@@ -1,6 +1,6 @@
 use super::read::{acroform, fields};
 use super::values::merged_appearance;
-use super::{Dict, Document, FieldKind, ObjRef, Object, Widget, appearance, name_bytes};
+use super::{Dict, Document, Field, FieldKind, ObjRef, Object, Widget, appearance, name_bytes};
 
 /// Whether the form asks viewers to draw its fields' appearances themselves (`/NeedAppearances`).
 pub fn need_appearances(doc: &Document) -> bool {
@@ -23,9 +23,16 @@ pub fn with_field_appearances(doc: &Document) -> Option<Document> {
 /// [`with_field_appearances`], reusing the appearances `cache` drew for widgets whose inputs are
 /// the same objects as then (see [`FieldAppearanceCache`]).
 pub fn with_field_appearances_cached(doc: &Document, cache: &mut FieldAppearanceCache) -> Option<Document> {
+    with_known_fields_appearances(doc, fields(doc), cache)
+}
+
+/// [`with_field_appearances_cached`] for a caller that has already read `doc`'s form
+/// ([`fields`]): the fields are not read again, which is the slow part of a large file. `known`
+/// must be what `fields(doc)` returns, or the drawn copy describes another document.
+pub fn with_known_fields_appearances(doc: &Document, known: Vec<Field>, cache: &mut FieldAppearanceCache) -> Option<Document> {
     let all = need_appearances(doc);
     let mut copy: Option<Document> = None;
-    for f in fields(doc) {
+    for f in known {
         for w in &f.widgets {
             let widget = doc.get(w.obj);
             let normal = widget

@@ -804,12 +804,28 @@ pub(crate) fn display_bytes(
     signatures: &mut [SignatureInfo],
     captions: &StatusCaptions,
 ) -> Arc<Vec<u8>> {
+    display_bytes_with_form(editor, bytes, signatures, captions, None)
+}
+
+/// [`display_bytes`] for a caller that has already read the working file's form (`form`, what
+/// `pdfcraft_forms::fields(&editor.cos)` returns). The form is then not read a second time, unless
+/// the comments' appearances made the document it is drawn from a different one.
+pub(crate) fn display_bytes_with_form(
+    editor: Option<&mut Editor>,
+    bytes: &Arc<Vec<u8>>,
+    signatures: &mut [SignatureInfo],
+    captions: &StatusCaptions,
+    form: Option<&[pdfcraft_forms::Field]>,
+) -> Arc<Vec<u8>> {
     for sig in signatures.iter_mut() {
         sig.verdict_shown = false;
     }
     let Some(e) = editor else { return bytes.clone() };
     let comments = pdfcraft_annot::with_missing_appearances_cached(&e.cos, &mut e.appearances);
-    let fields = pdfcraft_forms::with_field_appearances_cached(comments.as_ref().unwrap_or(&e.cos), &mut e.field_appearances);
+    let fields = match (form, &comments) {
+        (Some(known), None) => pdfcraft_forms::with_known_fields_appearances(&e.cos, known.to_vec(), &mut e.field_appearances),
+        _ => pdfcraft_forms::with_field_appearances_cached(comments.as_ref().unwrap_or(&e.cos), &mut e.field_appearances),
+    };
     if let Some(mut display) = fields.or(comments) {
         // Written whether or not a signature changed: the copy exists for the comments and fields.
         let _ = pdfcraft_sign::show_status_layers(&mut display, signatures, captions);

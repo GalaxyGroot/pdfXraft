@@ -7,9 +7,9 @@ use pdfcraft_render::{DocInfo, OpenError, RenderConfig, RenderPool, inspect};
 
 use crate::history::{Editor, Keys, TextBlocksCache};
 use crate::{
-    AppearanceCache, DocId, Document, Session, StatusCaptions, TrustStore, XFA_SCRIPTS_OFF, XfaLayout, display_bytes, display_config, guard,
-    info_fields, js, note_warnings, print_preview_layers, recovered_render_password, render_threads, same_pages, signatures_of, xfa, xfa_layout,
-    xfa_values_from_datasets,
+    AppearanceCache, DocId, Document, Session, StatusCaptions, TrustStore, XFA_SCRIPTS_OFF, XfaLayout, display_bytes_with_form, display_config,
+    guard, info_fields, js, note_warnings, print_preview_layers, recovered_render_password, render_threads, same_pages, signatures_of, xfa,
+    xfa_layout, xfa_values_from_datasets,
 };
 
 /// Immutable session state needed while a document is prepared away from its owning thread.
@@ -338,12 +338,16 @@ impl Session {
         }
         // The print preview draws the layers as they print.
         config.print_layers = print_preview_layers(editor.as_ref().map(|e| &e.cos), &info.layers);
-        let display = display_bytes(editor.as_mut(), &bytes, &mut signatures, &context.captions);
+        // The form is read once: drawing the display copy needs the same fields as the form
+        // list below, and reading them is among the slowest parts of opening a large file.
+        let form_read = editor.as_ref().map(|e| pdfcraft_forms::fields_with_adopted(&e.cos));
+        let display =
+            display_bytes_with_form(editor.as_mut(), &bytes, &mut signatures, &context.captions, form_read.as_ref().map(|f| f.items.as_slice()));
         let renderer = RenderPool::new(display.clone(), render_threads(), display_config(&config));
         let (form, adopted) = editor
             .as_ref()
-            .map(|e| {
-                let mut fields = pdfcraft_forms::fields_with_adopted(&e.cos);
+            .zip(form_read)
+            .map(|(e, mut fields)| {
                 xfa::mark_script_buttons(&e.cos, &mut fields.items);
                 (fields.items, fields.adopted_page_fields)
             })
