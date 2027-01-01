@@ -836,10 +836,17 @@ impl PdfCraftApp {
         // Buttons also own keyboard focus for Tab/Enter activation, but they must not
         // suppress document shortcuts. Text editors retain their own undo/redo handling.
         let typing = ctx.text_edit_focused();
-        let mut specs: Vec<&CommandSpec> = COMMANDS.iter().filter(|c| c.shortcut.is_some()).collect();
-        specs.sort_by_key(|c| std::cmp::Reverse(c.shortcut.map(|s| s.modifier_count()).unwrap_or(0)));
-        for spec in specs {
-            let Some(s) = spec.shortcut else { continue };
+        // The registry's keys and the ones the user gave commands (a plain letter waits for
+        // `tool_keys`, which only reads it while nothing has the keyboard).
+        let mut specs: Vec<(&CommandSpec, Shortcut)> = COMMANDS.iter().filter_map(|c| c.shortcut.map(|s| (c, s))).collect();
+        specs.extend(
+            self.command_keys
+                .iter()
+                .filter(|(_, chord)| !chord.is_plain())
+                .filter_map(|(id, chord)| Some((pdfcraft_engine::commands::command(id)?, chord.shortcut()))),
+        );
+        specs.sort_by_key(|(_, s)| std::cmp::Reverse(s.modifier_count()));
+        for (spec, s) in specs {
             // Keep the canvas's silent no-op when there is no previous/next view to visit.
             if matches!(spec.id, "view.previous_view" | "view.next_view") && !self.command_enabled(spec) {
                 continue;

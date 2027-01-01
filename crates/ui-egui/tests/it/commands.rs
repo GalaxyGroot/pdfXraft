@@ -727,3 +727,50 @@ fn ctrl_tab_steps_through_the_tabs_in_order_and_wraps_around() {
         assert!(!doc.dirty, "switching tabs changes no document");
     }
 }
+
+/// Customize keys ▸ Commands: a key the user gave a command runs it, as its own key does.
+#[test]
+fn a_key_given_to_a_command_runs_it() {
+    use pdfcraft_ui_egui::command_keys::Chord;
+    let mut h = harness();
+    let chord = Chord { key: Key::J, command: true, shift: true };
+    h.state_mut().command_keys.set("help.about", chord, None).unwrap();
+    assert_eq!(h.state().dialog, None);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::J);
+    h.run_steps(3);
+    assert_eq!(h.state().dialog, Some(Dialog::About), "the key the user gave About opened it");
+}
+
+/// A plain letter given to a command works on the page, and not while a dialog has the keyboard.
+#[test]
+fn a_plain_key_given_to_a_command_runs_only_when_nothing_else_has_the_keyboard() {
+    use pdfcraft_ui_egui::command_keys::Chord;
+    let mut h = harness();
+    h.state_mut().command_keys.set("help.shortcuts", Chord { key: Key::J, command: false, shift: false }, None).unwrap();
+    h.state_mut().dialog = Some(Dialog::About);
+    h.run_steps(2);
+    h.key_press(Key::J);
+    h.run_steps(3);
+    assert_eq!(h.state().dialog, Some(Dialog::About), "a dialog holds the keyboard, so the letter does nothing");
+    h.state_mut().dialog = None;
+    h.run_steps(3);
+    h.key_press(Key::J);
+    h.run_steps(3);
+    assert_eq!(h.state().dialog, Some(Dialog::Shortcuts), "with the page free, the letter runs the command");
+}
+
+/// The keys given to commands are kept in the settings and come back after a restart; what the
+/// settings hold that can't be used is skipped.
+#[test]
+fn the_keys_given_to_commands_are_kept_in_the_settings() {
+    use pdfcraft_ui_egui::command_keys::Chord;
+    let mut app = PdfCraftApp::new();
+    app.command_keys.set("help.about", Chord { key: Key::J, command: true, shift: true }, None).unwrap();
+    let saved = app.persist();
+    let mut again = PdfCraftApp::new();
+    again.restore(&saved);
+    assert_eq!(again.command_keys.get("help.about"), Some(Chord { key: Key::J, command: true, shift: true }));
+    let mut fresh = PdfCraftApp::new();
+    fresh.restore(&serde_json::json!({ "command_keys": { "help.about": { "key": "Nope" }, "nothing": 3 } }).to_string());
+    assert!(fresh.command_keys.is_empty(), "junk in the settings is skipped, not fatal");
+}

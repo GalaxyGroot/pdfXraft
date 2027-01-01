@@ -1794,7 +1794,22 @@ fn dialog_keybindings(ui: &mut egui::Ui, app: &mut PdfCraftApp) -> bool {
     use crate::canvas::extra_keys::{BindError, Kind};
     let t = Tokens::get(ui.ctx());
     ui.label(egui::RichText::new(tl!("Customize keys")).font(theme::semibold(18.0)));
-    ui.add_space(4.0);
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        for (commands, label) in [(false, tl!("Extra keys")), (true, tl!("Commands"))] {
+            if ui.selectable_label(app.key_tab_commands == commands, label).clicked() && app.key_tab_commands != commands {
+                app.key_tab_commands = commands;
+                app.key_capture = None;
+                app.command_capture = None;
+                app.key_message = None;
+            }
+        }
+    });
+    ui.add_space(6.0);
+    if app.key_tab_commands {
+        dialog_command_keys(ui, app);
+        return true;
+    }
     ui.label(
         egui::RichText::new(tl!(
             "Click a key, then press the new one. Esc cancels. These are the single keys of the Extra keyboard shortcuts option in Preferences, which has to be on for them to work."
@@ -1872,6 +1887,163 @@ fn dialog_keybindings(ui: &mut egui::Ui, app: &mut PdfCraftApp) -> bool {
         app.key_message = None;
     }
     true
+}
+
+/// The heading of the commands whose ids start with `prefix` (`edit.undo` is under Edit).
+fn command_group_title(prefix: &str) -> String {
+    match prefix {
+        "file" => tl!("File"),
+        "edit" => tl!("Edit"),
+        "view" => tl!("View"),
+        "page" => tl!("Pages"),
+        "comment" => tl!("Comments"),
+        "form" => tl!("Forms"),
+        "sign" => tl!("Signatures"),
+        "redact" => tl!("Redaction"),
+        "protect" => tl!("Protection"),
+        "create" => tl!("Create"),
+        "export" => tl!("Export"),
+        "bookmark" => tl!("Bookmarks"),
+        "measure" => tl!("Measure"),
+        "print" => tl!("Print"),
+        "prepress" => tl!("Prepress"),
+        "ocr" => tl!("OCR"),
+        "a11y" => tl!("Accessibility"),
+        "optimize" => tl!("Optimize"),
+        "standards" => tl!("Standards"),
+        "doc" => tl!("Document"),
+        "tools" => tl!("Tools"),
+        "actions" => tl!("Actions"),
+        "app" => tl!("Application"),
+        "ui" => tl!("Interface"),
+        "help" => tl!("Help"),
+        other => return other.to_string(),
+    }
+    .to_string()
+}
+
+/// Why `error` refused a key, in words.
+fn command_key_message(error: crate::command_keys::ChordError) -> String {
+    use crate::command_keys::ChordError;
+    match error {
+        ChordError::Unusable => {
+            tl!("That key can't start a command by itself: digits, Space, Enter, Tab, Esc, the arrows and Shift with a letter. Hold Ctrl with it.")
+                .to_string()
+        }
+        ChordError::Alt => tl!("Alt isn't used for command keys.").to_string(),
+        ChordError::Reserved => {
+            tl!("That key is kept: V, P, S, U and D select tools, F1 is Help, and Ctrl with A, C, X, V, F, G, 0, 1, 2, + − [ ] has its own job.")
+                .to_string()
+        }
+        ChordError::Taken(label) => format!("{} {}", tl!("Already used by:"), tl!(label.as_str())),
+        ChordError::ExtraKey => tl!("That letter belongs to the extra keyboard shortcuts, which are on.").to_string(),
+        ChordError::UnknownCommand => tl!("That command doesn't exist.").to_string(),
+    }
+}
+
+/// `Dialog::Keybindings`, Commands tab: every command, grouped, with the key it has and the one
+/// the user gives it besides (which is kept in the settings). Click a command's key and press the
+/// keys wanted; Esc cancels, Clear takes it away.
+fn dialog_command_keys(ui: &mut egui::Ui, app: &mut PdfCraftApp) {
+    use crate::command_keys::{Chord, ChordError};
+    use pdfcraft_engine::commands::COMMANDS;
+    let t = Tokens::get(ui.ctx());
+    ui.label(
+        egui::RichText::new(tl!(
+            "Click a command's key, then press the keys you want for it (Esc cancels). The command keeps the key it already has. A plain letter only works while no field or dialog has the keyboard."
+        ))
+        .color(t.text_muted),
+    );
+    ui.add_space(6.0);
+    ui.add(egui::TextEdit::singleline(&mut app.command_search).hint_text(tl!("Search commands")).desired_width(f32::INFINITY));
+    ui.add_space(6.0);
+
+    // The keys being waited for: the first key pressed with the modifiers held for it, or Esc.
+    if let Some(id) = app.command_capture {
+        let pressed = ui.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::Key { key, pressed: true, repeat: false, modifiers, .. } => Some((*key, *modifiers)),
+                _ => None,
+            })
+        });
+        if let Some((key, m)) = pressed {
+            if key == egui::Key::Escape && !m.command && !m.shift && !m.alt {
+                app.command_capture = None;
+                app.key_message = None;
+            } else if m.alt {
+                app.key_message = Some(command_key_message(ChordError::Alt));
+            } else {
+                let chord = Chord { key, command: m.command, shift: m.shift };
+                match app.command_keys.set(id, chord, app.extra_keys.then_some(&app.key_bindings)) {
+                    Ok(()) => {
+                        app.command_capture = None;
+                        app.key_message = None;
+                    }
+                    Err(error) => app.key_message = Some(command_key_message(error)),
+                }
+            }
+        }
+    }
+
+    let needle = app.command_search.trim().to_lowercase();
+    let mac = crate::commands::mac_shortcuts(ui.ctx());
+    let max_height = (ui.ctx().content_rect().height() - 330.0).max(200.0);
+    egui::ScrollArea::vertical().max_height(max_height).auto_shrink([false, true]).show(ui, |ui| {
+        let mut prefix = "";
+        for spec in COMMANDS.iter() {
+            let group = spec.id.split('.').next().unwrap_or("");
+            let mine = app.command_keys.get(spec.id);
+            let label = tl!(spec.label).to_string();
+            if !needle.is_empty() {
+                let shown = mine.map(|c| c.label(mac)).unwrap_or_default().to_lowercase();
+                let hit = label.to_lowercase().contains(&needle)
+                    || spec.id.contains(&needle)
+                    || command_group_title(group).to_lowercase().contains(&needle)
+                    || shown.contains(&needle);
+                if !hit {
+                    continue;
+                }
+            }
+            if group != prefix {
+                prefix = group;
+                ui.add_space(8.0);
+                ui.label(egui::RichText::new(command_group_title(group)).font(theme::semibold(13.0)));
+                ui.add_space(2.0);
+            }
+            egui::Grid::new(("command-key-row", spec.id)).num_columns(4).min_col_width(0.0).spacing([12.0, 4.0]).show(ui, |ui| {
+                ui.add_sized([230.0, 22.0], egui::Label::new(&label).truncate());
+                let default = spec.shortcut.map(|s| crate::commands::shortcut_label(ui.ctx(), s)).unwrap_or_default();
+                ui.add_sized([96.0, 22.0], egui::Label::new(egui::RichText::new(default).font(egui::FontId::monospace(12.0)).color(t.text_muted)));
+                let waiting = app.command_capture == Some(spec.id);
+                let shown = if waiting { tl!("Press keys…").to_string() } else { mine.map_or_else(|| "—".to_string(), |c| c.label(mac)) };
+                let button = egui::Button::new(egui::RichText::new(shown).font(egui::FontId::monospace(12.5))).selected(waiting);
+                if ui.add_sized([130.0, 24.0], button).clicked() {
+                    app.command_capture = Some(spec.id);
+                    app.key_message = None;
+                }
+                if ui.add_enabled(mine.is_some(), egui::Button::new(tl!("Clear")).small()).clicked() {
+                    app.command_keys.clear(spec.id);
+                    if app.command_capture == Some(spec.id) {
+                        app.command_capture = None;
+                    }
+                }
+                ui.end_row();
+            });
+        }
+        if prefix.is_empty() {
+            ui.label(egui::RichText::new(tl!("No command matches.")).color(t.text_muted));
+        }
+    });
+    ui.add_space(6.0);
+    if let Some(message) = &app.key_message {
+        ui.label(egui::RichText::new(message).color(egui::Color32::from_rgb(205, 61, 61)));
+        ui.add_space(4.0);
+    }
+    if ui.add_enabled(!app.command_keys.is_empty(), egui::Button::new(tl!("Clear all command keys"))).clicked() {
+        app.command_keys.clear_all();
+        app.command_capture = None;
+        app.key_message = None;
+    }
 }
 
 /// `Dialog::About` content. Returns `false` when it has its own buttons and no footer is wanted.

@@ -974,13 +974,16 @@ pub(crate) fn show(app: &mut PdfCraftApp, area: Rect, page_left: Option<f32>, ui
             ui.separator();
             ui.add_space(10.0);
 
-            // Section 2: the built-in buttons
-            ui.label(egui::RichText::new(tl!("Built-in buttons")).size(13.0).strong().color(t.text));
+            // Section 2: the built-in buttons, folded away until asked for, so this window stays
+            // the height it was (the same choices are in Preferences ▸ Toolbar tools).
+            egui::CollapsingHeader::new(egui::RichText::new(tl!("Built-in buttons")).size(13.0).strong().color(t.text))
+                .id_salt("hotbar-built-in-buttons")
+                .default_open(false)
+                .show(ui, |ui| {
+                    ui.add_space(4.0);
+                    bar.built_in_list(ui);
+                });
             ui.add_space(8.0);
-            bar.built_in_list(ui);
-            ui.add_space(12.0);
-            ui.separator();
-            ui.add_space(10.0);
 
             // Section 3: Add Tools to Hotbar
             ui.label(egui::RichText::new(tl!("Add Tools to Hotbar")).size(13.0).strong().color(t.text));
@@ -1064,6 +1067,23 @@ mod tests {
             $h.drop_at(to);
             $h.run_steps(3);
         }};
+    }
+
+    /// Preferences ▸ Toolbar tools: a built-in button can be taken off the toolbar, the choice is
+    /// kept, and settings saved before the option existed still load with every button shown.
+    #[test]
+    fn a_built_in_button_can_be_hidden_and_the_choice_is_kept() {
+        let mut bar = Hotbar::default();
+        assert!(BUILT_IN.iter().all(|(name, _)| bar.shows(name)), "every built-in button shows by default");
+        bar.hidden = vec!["hand".into(), "not-a-button".into()];
+        bar.normalize();
+        assert_eq!(bar.hidden, vec!["hand".to_string()], "a name that is not a built-in button is dropped");
+        assert!(!bar.shows("hand") && bar.shows("select"));
+        let saved = serde_json::to_string(&bar).unwrap();
+        let again: Hotbar = serde_json::from_str(&saved).unwrap();
+        assert_eq!(again.hidden, bar.hidden, "the choice survives a restart");
+        let old: Hotbar = serde_json::from_str(r#"{"tools":["x"]}"#).unwrap();
+        assert!(old.hidden.is_empty(), "settings from before the option show every button");
     }
 
     /// Dragging the Toolbar size slider with the pointer keeps the picker where it is, in both

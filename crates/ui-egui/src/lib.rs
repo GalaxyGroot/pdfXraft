@@ -38,6 +38,7 @@ macro_rules! tl_ctx {
 }
 pub mod canvas;
 mod chrome;
+pub mod command_keys;
 mod image_engine;
 pub use combine_grid::ThumbState as CombineThumb;
 pub use combine_ui::{Columns as CombineColumns, CombineView, Lock as CombineLock, SortKey};
@@ -401,6 +402,13 @@ pub struct PdfCraftApp {
     pub extra_keys: bool,
     /// The keys of those shortcuts, as Preferences ▸ Customize keys changed them.
     pub key_bindings: canvas::extra_keys::Bindings,
+    /// The keys Preferences ▸ Customize keys ▸ Commands gave to commands, besides the registry's.
+    pub command_keys: command_keys::CommandKeys,
+    /// Customize keys ▸ Commands: the command waiting for its key, and the search text.
+    pub command_capture: Option<&'static str>,
+    pub command_search: String,
+    /// Customize keys shows the Commands list, not the extra single keys.
+    pub key_tab_commands: bool,
     /// The title bar's toggle hid the second row (menus, tool tabs, search, save and print). Shown by
     /// default; the choice is kept between sessions.
     pub menubar_hidden: bool,

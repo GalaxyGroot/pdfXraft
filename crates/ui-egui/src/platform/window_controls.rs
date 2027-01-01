@@ -254,7 +254,7 @@ pub fn desktop_grab(ctx: &egui::Context, command: egui::ViewportCommand) {
 /// ignored until a click inside the window (macOS). Returns whether the state changed.
 pub fn note_window_state(ctx: &egui::Context) -> bool {
     let state = ctx.input(|i| (i.viewport().maximized.unwrap_or(false), i.viewport().fullscreen.unwrap_or(false)));
-    let id = egui::Id::new("window_controls_last_state");
+    let id = egui::Id::unique("window_controls_last_state");
     let last = ctx.data_mut(|d| {
         let last = d.get_temp::<(bool, bool)>(id);
         d.insert_temp(id, state);

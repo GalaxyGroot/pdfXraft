@@ -157,6 +157,16 @@ impl PdfCraftApp {
                 }
             }
         }
+        // A plain key the user gave a command (Customize keys ▸ Commands), with a document open and
+        // only a command that may run now.
+        if self.active.is_some() {
+            let plain: Vec<_> = self.command_keys.iter().filter(|(_, chord)| chord.is_plain()).collect();
+            for (id, chord) in plain {
+                if keys.pressed(ctx, chord.key) && pdfcraft_engine::commands::command(id).is_some_and(|spec| self.command_enabled(spec)) {
+                    self.execute(id);
+                }
+            }
+        }
         // P is the Hand tool, with or without the extra keyboard shortcuts. H is not a tool key: with
         // the extra shortcuts on it scrolls left. (Holding Space still pans with the Hand, except
         // with the extra shortcuts on, where Space goes forward a screen.)

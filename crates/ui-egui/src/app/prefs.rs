@@ -122,6 +122,7 @@ impl PdfCraftApp {
             "rail_open": self.rail_open,
             "menubar_hidden": self.menubar_hidden,
             "key_bindings": self.key_bindings.to_json(),
+            "command_keys": self.command_keys.to_json(),
             "external_viewer": self.external_viewer,
             "invert_middle_drag": self.invert_middle_drag,
             "animation_effects": self.animation_effects,
@@ -328,6 +329,9 @@ impl PdfCraftApp {
         }
         if v.get("key_bindings").is_some() {
             self.key_bindings = canvas::extra_keys::Bindings::from_json(&v["key_bindings"]);
+        }
+        if v.get("command_keys").is_some() {
+            self.command_keys = crate::command_keys::CommandKeys::from_json(&v["command_keys"]);
         }
         if let Some(pinned) = v["side_panels_pinned"].as_bool() {
             self.pin_side_panels = pinned;
