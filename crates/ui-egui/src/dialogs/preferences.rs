@@ -886,6 +886,32 @@ fn scrolling(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens, ctx: &mut Pre
     ctx.label_secondary(ui, tl!("The program that the File menu's Open in external viewer starts with the saved file, for example MuPDF's viewer. Leave empty to turn it off. Nothing is started until you choose that command."), t);
     ui.add_space(6.0);
     ui.horizontal(|ui| {
+        let label = ctx.label_primary(ui, tl!("Ghostscript"), t);
+        let before = app.ghostscript.clone();
+        ui.add(
+            crate::widgets::line(&mut app.ghostscript)
+                .desired_width(300.0)
+                .char_limit(crate::external_viewer::MAX_VIEWER_CHARS)
+                .hint_text(r"C:\Program Files\gs\gs10.05.1\bin\gswin64c.exe"),
+        )
+        .labelled_by(label.id);
+        if app.ghostscript != before {
+            app.ghostscript_found = None;
+        }
+        if crate::widgets::pill_button(ui, tl!("Check"), false).clicked() {
+            app.ghostscript_found = None;
+            app.ghostscript_lookup();
+        }
+    });
+    let found = match &app.ghostscript_found {
+        Some((_, Some(p))) => crate::i18n::fmt(tl!("Found: {p}"), &[("p", &p.display().to_string())]),
+        Some((_, None)) => tl!("Not found. PostScript and EPS export will use page images.").to_string(),
+        None => tl!("Not checked yet. Leave empty to look on PATH and in the usual install folders.").to_string(),
+    };
+    ctx.label_secondary(ui, &found, t);
+    ctx.label_secondary(ui, tl!("Used by the PostScript / EPS export for vector output with selectable text. Ghostscript is a separate program you install yourself; PdfXraft does not include it and runs it only when you export."), t);
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
         ctx.checkbox(ui, &mut app.extra_keys, tl!("Extra keyboard shortcuts"), t);
         if crate::widgets::pill_button(ui, tl!("Customize keys…"), false).clicked() {
             app.key_capture = None;

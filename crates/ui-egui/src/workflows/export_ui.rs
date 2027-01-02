@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex};
 
 use egui::{Align, Layout};
-use pdfcraft_engine::export::{ExportSource, Exporter, ImageFormat};
+use pdfcraft_engine::export::{ExportSource, Exporter, ImageFormat, PostScriptKind};
 
 use crate::marks_ui::PageRange;
 use crate::theme::{self, Tokens};
@@ -18,6 +18,8 @@ pub enum ExportKind {
     Text,
     /// Export all images: the images pages use, as files.
     AllImages,
+    /// PostScript or EPS made from page images.
+    PostScript,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -27,11 +29,15 @@ pub struct ExportDraft {
     pub format: ImageFormat,
     /// Export all images ▸ skip images with fewer pixels than this on their shorter side.
     pub min_side: u32,
+    /// PostScript export ▸ a print file of every page, or one page as EPS.
+    pub ps_kind: PostScriptKind,
+    /// PostScript export ▸ use Ghostscript for vector output when it is found.
+    pub ps_vector: bool,
 }
 
 impl Default for ExportDraft {
     fn default() -> Self {
-        Self { dpi: 150.0, range: PageRange::default(), format: ImageFormat::Png, min_side: 0 }
+        Self { dpi: 150.0, range: PageRange::default(), format: ImageFormat::Png, min_side: 0, ps_kind: PostScriptKind::Ps, ps_vector: true }
     }
 }
 
@@ -40,12 +46,14 @@ pub type ExportStatus = Arc<Mutex<Option<(usize, usize, Option<String>)>>>;
 
 pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens, kind: ExportKind) -> (bool, bool) {
     let count = app.active_ids().and_then(|(_, id)| app.session.get(id)).map(|d| d.info.pages.len()).unwrap_or(0);
+    let gs = if kind == ExportKind::PostScript { app.ghostscript_lookup() } else { None };
     let d = &mut app.export_draft;
     ui.label(
         egui::RichText::new(match kind {
             ExportKind::Image => tl!("Export to Image"),
             ExportKind::Text => tl!("Export to Text"),
             ExportKind::AllImages => tl!("Export All Images"),
+            ExportKind::PostScript => tl!("Export to PostScript / EPS"),
         })
         .font(theme::semibold(18.0)),
     );
@@ -87,6 +95,37 @@ pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens, kind: E
                 .small()
                 .color(t.text_faint),
         );
+    } else if kind == ExportKind::PostScript {
+        ui.horizontal(|ui| {
+            ui.label(tl!("Resolution"));
+            craft_ui::ComboBox::from_id_salt("export-ps-dpi")
+                .selected_text(crate::i18n::fmt(tl!("{dpi} pixels/inch"), &[("dpi", &d.dpi.to_string())]))
+                .show_ui(ui, |ui| {
+                    for dpi in [72.0, 96.0, 150.0, 300.0, 600.0] {
+                        ui.selectable_value(&mut d.dpi, dpi, crate::i18n::fmt(tl!("{dpi} pixels/inch"), &[("dpi", &dpi.to_string())]));
+                    }
+                });
+        });
+        ui.horizontal(|ui| {
+            ui.label(tl!("Format"));
+            craft_ui::ComboBox::from_id_salt("export-ps-kind").selected_text(d.ps_kind.label()).show_ui(ui, |ui| {
+                for k in [PostScriptKind::Ps, PostScriptKind::Eps] {
+                    ui.selectable_value(&mut d.ps_kind, k, k.label());
+                }
+            });
+        });
+        ui.add_enabled(gs.is_some(), widgets::checkbox(&mut d.ps_vector, tl!("Vector output with Ghostscript")));
+        let vector = gs.is_some() && d.ps_vector;
+        let note = match (&gs, d.ps_kind) {
+            (None, _) => tl!("Ghostscript was not found, so each page is made into a picture: its text cannot be selected. To get vector output, install Ghostscript or set where it is in Preferences.").to_string(),
+            (Some(p), _) if vector => crate::i18n::fmt(tl!("Made by Ghostscript ({p}): text stays text and pages stay sharp at any size."), &[("p", &p.display().to_string())]),
+            (Some(_), PostScriptKind::Ps) => tl!("One .ps file with every page chosen. Each page is a picture: its text cannot be selected.").to_string(),
+            (Some(_), PostScriptKind::Eps) => tl!("One .eps file holding a single page, to place in another document. The page is a picture.").to_string(),
+        };
+        ui.label(egui::RichText::new(note).small().color(t.text_faint));
+        if !vector {
+            ui.label(egui::RichText::new(tl!("The resolution above applies to page pictures only.")).small().color(t.text_faint));
+        }
     } else if kind == ExportKind::AllImages {
         ui.horizontal(|ui| {
             ui.label(tl!("Exclude images smaller than"));
@@ -113,7 +152,8 @@ pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens, kind: E
     ui.add_space(12.0);
     let (mut apply, mut cancel) = (false, false);
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        let ok = !d.range.pages(count).is_empty();
+        let chosen = d.range.pages(count).len();
+        let ok = chosen > 0 && !(kind == ExportKind::PostScript && d.ps_kind == PostScriptKind::Eps && chosen != 1);
         if ui.add_enabled_ui(ok, |ui| widgets::pill_button(ui, tl!("Export"), true)).inner.clicked() {
             apply = true;
         }
@@ -131,6 +171,9 @@ struct ExportTask<'a> {
     dpi: f64,
     format: ImageFormat,
     min_side: u32,
+    ps_kind: PostScriptKind,
+    /// Ghostscript to make a PostScript or EPS file with, when the dialog chose vector output.
+    ghostscript: Option<std::path::PathBuf>,
     pages: Vec<usize>,
     stem: String,
     status: &'a ExportStatus,
@@ -138,7 +181,7 @@ struct ExportTask<'a> {
 }
 
 fn run(task: ExportTask<'_>, mut sink: impl FnMut(&str, Vec<u8>) -> Result<(), String>) -> String {
-    let ExportTask { src, kind, dpi, format, min_side, pages, stem, status, lang } = task;
+    let ExportTask { src, kind, dpi, format, min_side, ps_kind, ghostscript, pages, stem, status, lang } = task;
     // May run on a worker thread: messages are drawn in the UI's language.
     crate::i18n::set_current(lang);
     let total = pages.len();
@@ -172,6 +215,7 @@ fn run(task: ExportTask<'_>, mut sink: impl FnMut(&str, Vec<u8>) -> Result<(), S
         }
         return msg;
     }
+    let (source_bytes, source_pages) = (src.bytes.clone(), src.pages);
     let mut ex = Exporter::from_source(src);
     match kind {
         // Handled above.
@@ -206,6 +250,32 @@ fn run(task: ExportTask<'_>, mut sink: impl FnMut(&str, Vec<u8>) -> Result<(), S
             }
             msg
         }
+        ExportKind::PostScript => {
+            set(0, None);
+            let file = format!("{stem}.{}", ps_kind.extension());
+            // Vector output first; if Ghostscript fails, the page pictures are still made.
+            let mut fallback = String::new();
+            if let Some(gs) = &ghostscript {
+                let subset: &[usize] = if pages.len() == source_pages && ps_kind == PostScriptKind::Ps { &[] } else { &pages };
+                match pdfcraft_engine::export::ghostscript::convert(gs, &source_bytes, ps_kind, subset).and_then(|b| sink(&file, b)) {
+                    Ok(()) => {
+                        return if total == 1 {
+                            crate::i18n::fmt(tl!("Exported 1 page as {f} with Ghostscript"), &[("f", ps_kind.label())])
+                        } else {
+                            crate::i18n::fmt(tl!("Exported {n} pages as {f} with Ghostscript"), &[("n", &total.to_string()), ("f", ps_kind.label())])
+                        };
+                    }
+                    Err(e) => fallback = crate::i18n::fmt(tl!(" (Ghostscript failed: {e}; made from page pictures)"), &[("e", &e.to_string())]),
+                }
+            }
+            let mut bytes = Vec::new();
+            let written = ex.postscript(&mut bytes, &pages, dpi, ps_kind).and_then(|()| sink(&file, bytes));
+            match written {
+                Ok(()) if total == 1 => crate::i18n::fmt(tl!("Exported 1 page as {f}"), &[("f", ps_kind.label())]) + &fallback,
+                Ok(()) => crate::i18n::fmt(tl!("Exported {n} pages as {f}"), &[("n", &total.to_string()), ("f", ps_kind.label())]) + &fallback,
+                Err(e) => crate::i18n::fmt(tl!("Export stopped: {e}"), &[("e", &e.to_string())]),
+            }
+        }
         ExportKind::Text => {
             set(0, None);
             match ex.text_of(&pages).and_then(|text| sink(&format!("{stem}.txt"), text.into_bytes())) {
@@ -223,6 +293,25 @@ fn run(task: ExportTask<'_>, mut sink: impl FnMut(&str, Vec<u8>) -> Result<(), S
 }
 
 impl PdfCraftApp {
+    /// Looks for Ghostscript (the Preferences path first) and remembers what it found until the
+    /// setting changes. Runs the program with `--version`, so it is asked for when wanted.
+    pub(crate) fn ghostscript_lookup(&mut self) -> Option<std::path::PathBuf> {
+        if let Some((key, found)) = &self.ghostscript_found
+            && *key == self.ghostscript
+        {
+            return found.clone();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let found = {
+            let configured = (!self.ghostscript.is_empty()).then(|| std::path::PathBuf::from(&self.ghostscript));
+            pdfcraft_engine::export::ghostscript::find(configured.as_deref())
+        };
+        #[cfg(target_arch = "wasm32")]
+        let found = None;
+        self.ghostscript_found = Some((self.ghostscript.clone(), found.clone()));
+        found
+    }
+
     /// Start exporting the active document with the dialog's settings.
     pub(crate) fn start_export(&mut self, kind: ExportKind) {
         // What's typed in a form field is part of the document (#166).
@@ -233,6 +322,7 @@ impl PdfCraftApp {
         if !self.may_copy(id) {
             return;
         }
+        let ghostscript = if kind == ExportKind::PostScript && self.export_draft.ps_vector { self.ghostscript_lookup() } else { None };
         let Some(doc) = self.session.get(id) else { return };
         let src = doc.export_source();
         let stem = doc.name.trim_end_matches(".pdf").trim_end_matches(".PDF").to_string();
@@ -240,6 +330,7 @@ impl PdfCraftApp {
         let dpi = self.export_draft.dpi;
         let format = self.export_draft.format;
         let min_side = self.export_draft.min_side;
+        let ps_kind = self.export_draft.ps_kind;
         let status: ExportStatus = Arc::new(Mutex::new(Some((0, pages.len(), None))));
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -251,7 +342,7 @@ impl PdfCraftApp {
                     let sink = |name: &str, bytes: Vec<u8>| {
                         crate::editing::write_atomically(&dir.join(name).to_string_lossy(), &bytes).map_err(|e| format!("{name}: {e}"))
                     };
-                    let msg = run(ExportTask { src, kind, dpi, format, min_side, pages, stem, status: &st, lang }, sink);
+                    let msg = run(ExportTask { src, kind, dpi, format, min_side, ps_kind, ghostscript, pages, stem, status: &st, lang }, sink);
                     if let Ok(mut s) = st.lock() {
                         let (done, total) = s.as_ref().map_or((0, 0), |(d, t, _)| (*d, *t));
                         let done_msg = crate::i18n::fmt(tl!("{msg} to {dir}"), &[("msg", &msg), ("dir", &shown)]);
@@ -275,10 +366,10 @@ impl PdfCraftApp {
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let msg =
-                run(ExportTask { src, kind, dpi, format, min_side, pages, stem, status: &status, lang: crate::i18n::current() }, |name, bytes| {
-                    crate::editing::download(name, &bytes)
-                });
+            let msg = run(
+                ExportTask { src, kind, dpi, format, min_side, ps_kind, ghostscript, pages, stem, status: &status, lang: crate::i18n::current() },
+                |name, bytes| crate::editing::download(name, &bytes),
+            );
             if let Ok(mut s) = status.lock() {
                 *s = Some((0, 0, Some(msg)));
             }

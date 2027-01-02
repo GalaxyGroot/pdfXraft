@@ -397,6 +397,12 @@ pub struct PdfCraftApp {
     /// the saved file as its only argument (for example MuPDF's `mupdf-gl`). Empty: none set, and
     /// nothing is ever started. PdfCraft only starts it when the user asks.
     pub external_viewer: String,
+    /// Preferences ▸ Ghostscript: the program PostScript and EPS export runs for vector output.
+    /// Empty: look for it (PATH and the usual install folders). PdfXraft never ships Ghostscript.
+    pub ghostscript: String,
+    /// What the last look for Ghostscript found, for the `ghostscript` setting it was made with;
+    /// `None` until looked for again (changing the setting clears it).
+    pub ghostscript_found: Option<(String, Option<std::path::PathBuf>)>,
     /// Preferences ▸ Extra keyboard shortcuts: plain single keys (h j k l, g, G, n, …) beside the
     /// usual ones (`canvas::extra_keys`). Off by default.
     pub extra_keys: bool,

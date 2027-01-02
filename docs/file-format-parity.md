@@ -93,7 +93,7 @@ features total).
 | All embedded images | yes | yes | good | `create.export-all-images` |
 | XML 1.0 | yes | no | none | `create.export-xml` planned |
 | SVG | no (dropped by Adobe) | no | none | `create.export-svg` planned |
-| PostScript, EPS | yes | no | none | `create.export-ps`, `create.export-eps` planned |
+| PostScript, EPS | yes | yes: page images, or vector through an installed Ghostscript | partial: without Ghostscript the text is a picture | `create.export-ps`, `create.export-eps` partial |
 
 ## OCR (scans to searchable PDF)
 

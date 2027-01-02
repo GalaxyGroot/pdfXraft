@@ -193,7 +193,7 @@ update the numbers.
 ### 8. Office export weak, Office import basic
 
 - **Missing:** Word export that keeps layout; Excel and PowerPoint export; creating PDFs from HTML,
-  web pages and PostScript; SVG/XML/EPS/PS/JPEG 2000 export. Office documents open from File ▸ Open
+  web pages and PostScript; SVG/XML/JPEG 2000 export (PostScript and EPS export are in, as page images or through an installed Ghostscript). Office documents open from File ▸ Open
   through an installed LibreOffice, but Insert pages, Combine files and Create ▸ Multiple files
   don't take them yet.
 - **Evidence:** `create.export-docx` partial; the synthetic invoice regression for

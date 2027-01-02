@@ -13,6 +13,10 @@ use pdfcraft_render::{PageRenderer, RenderRequest, RequestKind};
 
 use crate::Document;
 
+pub mod ghostscript;
+mod postscript;
+pub use postscript::{MAX_POSTSCRIPT_BYTES, PostScriptKind, ascii85, header as postscript_header, page_postscript};
+
 /// At most this many pages are drawn at once by [`Exporter::images`].
 const MAX_IMAGE_WORKERS: usize = 8;
 /// Bytes of rasters [`Exporter::images`] may hold at once: 1 GiB, about 16 Letter pages at 300 dpi.

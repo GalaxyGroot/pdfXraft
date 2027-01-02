@@ -1595,6 +1595,19 @@ pub fn tools() -> Vec<ToolDef> {
                 }),
                 &["doc", "folder"],
             )),
+        t("doc_export_postscript", "Export to PostScript or EPS", "Write pages to a PostScript (`.ps`, every page) or EPS (`.eps`, one page) file made from page images: each page is drawn at a resolution (default 150 dpi) on white paper and stored as a compressed image, so text is not selectable or scalable. Includes unsaved edits. A file over 1 GB is refused: export fewer pages or use a lower resolution.")
+            .cmd("export.ps")
+            .with(schema(
+                json!({
+                    "doc": doc(),
+                    "path": { "type": "string" },
+                    "format": { "type": "string", "enum": ["ps", "eps"], "description": "Default: by the file's extension (.eps is EPS), else ps." },
+                    "dpi": { "type": "number", "minimum": 18, "maximum": 1200, "description": "Resolution of the page images (default 150); not used with `method` ghostscript." },
+                    "method": { "type": "string", "enum": ["images", "ghostscript"], "description": "`images` (default) makes the file from page images. `ghostscript` runs an installed Ghostscript (found on PATH, in its usual install folders, or named by the PDFCRAFT_GHOSTSCRIPT environment variable) for vector output with real, selectable text; it fails when Ghostscript is not found." },
+                    "pages": pages("to export (default: all; EPS needs exactly one)"),
+                }),
+                &["doc", "path"],
+            )),
         t("doc_export_text", "Export text", "Write the reading-order text of pages to a .txt file (pages separated by form feeds).")
             .cmd("export.text")
             .with(schema(json!({ "doc": doc(), "path": { "type": "string" }, "pages": pages("to export (default: all)") }), &["doc", "path"])),

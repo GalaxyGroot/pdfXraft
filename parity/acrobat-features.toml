@@ -1790,7 +1790,7 @@ milestone = "M3"
 status = "partial"
 commands = ["help.check_updates"]
 tools = []
-evidence = ["crates/ui-egui/tests/it/updates.rs::a_newer_release_is_offered_for_download", "crates/ui-egui/tests/it/updates.rs::an_up_to_date_or_failed_check_says_so", "crates/ui-egui/tests/it/updates.rs::the_check_at_start_offers_the_prompt_and_later_dismisses_it", "crates/ui-egui/tests/it/updates.rs::nothing_is_asked_until_the_user_checks", "crates/ui-egui/tests/it/updates.rs::turning_the_check_at_start_on_waits_for_the_next_start", "crates/ui-egui/tests/it/updates.rs::the_preference_keeps_the_check_at_start_from_reaching_the_network", "crates/ui-egui/tests/it/updates.rs::settings_from_the_old_opt_in_leave_the_check_at_start_on"]
+evidence = ["crates/ui-egui/tests/it/updates.rs::a_newer_release_is_offered_for_download", "crates/ui-egui/tests/it/updates.rs::an_up_to_date_or_failed_check_says_so", "crates/ui-egui/tests/it/updates.rs::the_check_at_start_offers_the_prompt_and_later_dismisses_it", "crates/ui-egui/tests/it/updates.rs::nothing_is_asked_until_the_user_checks", "crates/ui-egui/tests/it/updates.rs::turning_the_check_at_start_on_waits_for_the_next_start", "crates/ui-egui/tests/it/updates.rs::the_preference_keeps_the_check_at_start_from_reaching_the_network", "crates/ui-egui/tests/it/updates.rs::settings_from_the_old_opt_in_leave_the_check_at_start_off"]
 notes = "asks GitHub Releases through craft-update at start (desktop app only) and on request, offers the release page, and updates and restarts in place where the install type allows it; an install waits while documents are unsaved; Preferences ▸ Check for updates when PdfCraft starts (update_check_at_start, on by default) turns the check at start off, leaving only the request from the Help menu; turning it on takes effect at the next start"
 
 [[feature]]
@@ -7412,11 +7412,11 @@ title = "Export to PostScript"
 area = "J"
 tier = "P2"
 milestone = "M10"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["export.ps"]
+tools = ["doc_export_postscript"]
+evidence = ["crates/engine/src/export/postscript.rs::a_page_is_a_flate_compressed_image_of_its_pixels_on_white", "crates/engine/src/tests.rs::pages_export_as_postscript_and_eps", "crates/automation/tests/it/automation.rs::pages_export_as_postscript_and_eps_through_the_tool", "crates/ui-egui/tests/it/export.rs::the_postscript_dialog_writes_a_print_file_and_holds_eps_to_one_page", "crates/engine/src/export/ghostscript.rs::a_real_ghostscript_makes_vector_postscript"]
+notes = "Convert ▸ PostScript / EPS (tool doc_export_postscript, `method` images or ghostscript). By default each page is drawn at a chosen resolution on white paper and written as a Flate-compressed ASCII85 image (PostScript level 3, DSC comments, one page size per page), so text is a picture, not selectable or scalable; a file over 1 GB is refused. With Ghostscript installed (found on PATH, in its usual install folders, or at the Preferences ▸ Ghostscript path; the tool also reads PDFCRAFT_GHOSTSCRIPT) the dialog defaults to vector output through ps2write/eps2write on a copy of the document with unsaved edits; Ghostscript is AGPL, so it is never shipped or linked, only run as a separate program, and a failed run falls back to page images. Not yet: vector output without Ghostscript, PostScript colour separations, a PostScript interpreter for the other direction (see create.distiller)."
 
 [[feature]]
 id = "create.export-eps"
@@ -7424,11 +7424,11 @@ title = "Export to EPS"
 area = "J"
 tier = "P2"
 milestone = "M10"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["export.ps"]
+tools = ["doc_export_postscript"]
+evidence = ["crates/engine/src/export/postscript.rs::a_page_is_a_flate_compressed_image_of_its_pixels_on_white", "crates/engine/src/tests.rs::pages_export_as_postscript_and_eps", "crates/automation/tests/it/automation.rs::pages_export_as_postscript_and_eps_through_the_tool", "crates/ui-egui/tests/it/export.rs::the_postscript_dialog_writes_a_print_file_and_holds_eps_to_one_page", "crates/engine/src/export/ghostscript.rs::a_real_ghostscript_makes_vector_postscript"]
+notes = "Convert ▸ PostScript / EPS (tool doc_export_postscript, `method` images or ghostscript). By default each page is drawn at a chosen resolution on white paper and written as a Flate-compressed ASCII85 image (PostScript level 3, DSC comments, one page size per page), so text is a picture, not selectable or scalable; a file over 1 GB is refused. With Ghostscript installed (found on PATH, in its usual install folders, or at the Preferences ▸ Ghostscript path; the tool also reads PDFCRAFT_GHOSTSCRIPT) the dialog defaults to vector output through ps2write/eps2write on a copy of the document with unsaved edits; Ghostscript is AGPL, so it is never shipped or linked, only run as a separate program, and a failed run falls back to page images. Not yet: vector output without Ghostscript, PostScript colour separations, a PostScript interpreter for the other direction (see create.distiller)."
 
 [[feature]]
 id = "create.export-ocr"

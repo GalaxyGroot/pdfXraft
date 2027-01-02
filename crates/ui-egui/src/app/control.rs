@@ -59,6 +59,13 @@ impl PdfCraftApp {
                 }
                 self.external_viewer = value.to_owned();
             }
+            ("ghostscript", _) => {
+                if !crate::external_viewer::valid_viewer(value) {
+                    return Err("ghostscript must be a program name or path (empty to look for it)".into());
+                }
+                self.ghostscript = value.to_owned();
+                self.ghostscript_found = None;
+            }
             ("pin_side_panels", _) => {
                 self.pin_side_panels = value.parse::<bool>().map_err(|_| "pin_side_panels must be true or false")?;
             }
@@ -136,6 +143,7 @@ impl PdfCraftApp {
                     "export-image" => Some(Dialog::Export(export_ui::ExportKind::Image)),
                     "word-count" => Some(Dialog::WordCount),
                     "export-text" => Some(Dialog::Export(export_ui::ExportKind::Text)),
+                    "export-ps" => Some(Dialog::Export(export_ui::ExportKind::PostScript)),
                     "export-all-images" => Some(Dialog::Export(export_ui::ExportKind::AllImages)),
                     "accessibility-options" => Some(Dialog::AccessibilityOptions),
                     "recognize-text" => Some(Dialog::RecognizeText),

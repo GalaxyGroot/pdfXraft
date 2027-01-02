@@ -124,6 +124,7 @@ impl PdfCraftApp {
             "key_bindings": self.key_bindings.to_json(),
             "command_keys": self.command_keys.to_json(),
             "external_viewer": self.external_viewer,
+            "ghostscript": self.ghostscript,
             "invert_middle_drag": self.invert_middle_drag,
             "animation_effects": self.animation_effects,
             "default_mode": self.default_mode,
@@ -320,6 +321,9 @@ impl PdfCraftApp {
         // Restored settings are untrusted: a program name of sane length, no control characters.
         if let Some(program) = v["external_viewer"].as_str().filter(|p| crate::external_viewer::valid_viewer(p)) {
             self.external_viewer = program.to_owned();
+        }
+        if let Some(program) = v["ghostscript"].as_str().filter(|p| crate::external_viewer::valid_viewer(p)) {
+            self.ghostscript = program.to_owned();
         }
         if let Some(hidden) = v["menubar_hidden"].as_bool() {
             self.menubar_hidden = hidden;

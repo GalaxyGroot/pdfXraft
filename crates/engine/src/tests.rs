@@ -1869,7 +1869,8 @@ fn copy_restricted_documents_refuse_extraction_unless_opened_by_the_owner() {
     assert!(d.allows_printing() && d.allows_modification() && d.allows_assembly(), "only copying is withheld");
     assert_eq!(d.check_copying(), Err(EditError::NotPermitted("copying text and images")));
     assert!(d.page_image_file(0, 0).unwrap_err().contains("don't allow copying"));
-    let extracting = ["edit.snapshot", "export.image", "export.text", "export.docx", "export.pptx", "export.html", "export.rtf", "export.all_images"];
+    let extracting =
+        ["edit.snapshot", "export.image", "export.text", "export.docx", "export.pptx", "export.html", "export.rtf", "export.all_images", "export.ps"];
     let enabled = |s: &Session, id, c| commands::is_enabled(commands::command(c).unwrap(), s, Some(id));
     for c in extracting {
         assert!(!enabled(&s, id, c), "{c} is disabled");
@@ -15469,4 +15470,24 @@ fn inline_conversions_refuse_office_documents_without_running_libreoffice() {
     }
     assert_eq!(s.convert_to_pdf_inline("notes.txt", &Arc::new(b"hello".to_vec())).unwrap().0, SourceKind::Text);
     assert!(s.as_pdf_inline("scan.jpg", &Arc::new(jpeg_bytes())).unwrap().starts_with(b"%PDF-"));
+}
+
+#[test]
+fn pages_export_as_postscript_and_eps() {
+    use crate::export::{Exporter, PostScriptKind};
+    let (s, id) = session_with(2);
+    let mut ex = Exporter::new(s.get(id).unwrap());
+    let mut ps = Vec::new();
+    ex.postscript(&mut ps, &[0, 1], 72.0, PostScriptKind::Ps).unwrap();
+    let text = String::from_utf8_lossy(&ps);
+    assert!(text.starts_with("%!PS-Adobe-3.0\n"));
+    assert!(text.contains("%%Pages: 2\n") && text.contains("%%Page: 1 1\n") && text.contains("%%Page: 2 2\n"));
+    assert!(text.contains("/Width 200 /Height 300"), "the page at 72 dpi");
+    assert!(text.ends_with("%%Trailer\n%%EOF\n"));
+    let mut eps = Vec::new();
+    ex.postscript(&mut eps, &[1], 72.0, PostScriptKind::Eps).unwrap();
+    assert!(String::from_utf8_lossy(&eps).starts_with("%!PS-Adobe-3.0 EPSF-3.0\n"));
+    assert!(ex.postscript(&mut Vec::new(), &[0, 1], 72.0, PostScriptKind::Eps).is_err(), "an EPS file holds one page");
+    assert!(ex.postscript(&mut Vec::new(), &[], 72.0, PostScriptKind::Ps).is_err());
+    assert!(ex.postscript(&mut Vec::new(), &[9], 72.0, PostScriptKind::Ps).is_err(), "no such page");
 }

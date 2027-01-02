@@ -121,6 +121,8 @@ impl PdfCraftApp {
             key_message: None,
             pin_side_panels: true,
             external_viewer: String::new(),
+            ghostscript: String::new(),
+            ghostscript_found: None,
             animation_effects: motion::AnimationEffects::default(),
             motion: motion::Motion::default(),
             language: i18n::AUTO.to_string(),

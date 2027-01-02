@@ -703,6 +703,48 @@ impl Automation {
             write_atomic(&path, text.as_bytes())?;
             return Ok(json!({ "path": path.to_string_lossy(), "pages": pages.len(), "bytes": text.len() }));
         }
+        if tool == "doc_export_postscript" {
+            use pdfcraft_engine::export::PostScriptKind;
+            let path = self.resolve(a.str("path")?, true)?;
+            let kind = match a.opt_str("format")? {
+                Some("ps") => PostScriptKind::Ps,
+                Some("eps") => PostScriptKind::Eps,
+                Some(f) => return Err(ToolError::InvalidArgs(format!("unknown format {f:?} (ps, eps)"))),
+                None if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("eps")) => PostScriptKind::Eps,
+                None => PostScriptKind::Ps,
+            };
+            let dpi = a.opt_num("dpi")?.unwrap_or(150.0);
+            let method = a.opt_str("method")?.unwrap_or("images");
+            let mut bytes = Vec::new();
+            match method {
+                "images" => ex.postscript(&mut bytes, &pages, dpi, kind).map_err(failed)?,
+                "ghostscript" => {
+                    let gs = pdfcraft_engine::export::ghostscript::find(None).ok_or_else(|| {
+                        failed("Ghostscript was not found: install it, put it on PATH, or set PDFCRAFT_GHOSTSCRIPT to its program (or use method \"images\")")
+                    })?;
+                    let all = pages.len() == doc.info.pages.len();
+                    let chosen: &[usize] = if all && kind == PostScriptKind::Ps { &[] } else { &pages };
+                    bytes = pdfcraft_engine::export::ghostscript::convert(&gs, &doc.export_source().bytes, kind, chosen).map_err(failed)?;
+                }
+                m => return Err(ToolError::InvalidArgs(format!("unknown method {m:?} (images, ghostscript)"))),
+            }
+            write_atomic(&path, &bytes)?;
+            let used: Vec<f64> = pages.iter().map(|&p| ex.dpi_used(p, dpi).floor()).collect();
+            let lowered = used.iter().any(|&u| u < dpi.clamp(18.0, 1200.0) - 0.5);
+            let mut out =
+                json!({ "path": path.to_string_lossy(), "format": kind.extension(), "method": method, "pages": pages.len(), "bytes": bytes.len() });
+            if lowered && method == "images" {
+                out["lower_dpi"] = json!(
+                    pages
+                        .iter()
+                        .zip(&used)
+                        .filter(|&(_, &u)| u < dpi.clamp(18.0, 1200.0) - 0.5)
+                        .map(|(p, u)| json!({ "page": p + 1, "dpi": u }))
+                        .collect::<Vec<_>>()
+                );
+            }
+            return Ok(out);
+        }
         let folder = self.resolve(a.str("folder")?, true)?;
         std::fs::create_dir_all(&folder).map_err(|e| failed(format!("{}: {e}", folder.display())))?;
         if tool == "doc_export_all_images" {

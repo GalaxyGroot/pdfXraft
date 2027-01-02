@@ -3080,13 +3080,14 @@ fn protecting_through_tools() {
         ("doc_export_images", json!({ "doc": re, "folder": "pages" })),
         ("doc_export_all_images", json!({ "doc": re, "folder": "images" })),
         ("doc_export_office", json!({ "doc": re, "path": "out.docx" })),
+        ("doc_export_postscript", json!({ "doc": re, "path": "out.ps" })),
     ] {
         match b.call(tool, &args) {
             Err(ToolError::Failed(m)) => assert!(m.contains("don't allow copying"), "{tool}: {m}"),
             other => panic!("{tool} is refused: {other:?}"),
         }
     }
-    assert!(!dir.join("out.txt").exists() && !dir.join("pages").exists() && !dir.join("out.docx").exists());
+    assert!(!dir.join("out.txt").exists() && !dir.join("pages").exists() && !dir.join("out.docx").exists() && !dir.join("out.ps").exists());
     assert_eq!(ok(&mut b, "text_find", json!({ "doc": re, "query": "Page" }))["count"], 3);
     // With the permissions password everything is possible, including removing security.
     let owner = ok(&mut b, "doc_open", json!({ "path": "locked.pdf", "password": "boss" }))["doc"].as_u64().unwrap();
@@ -4002,6 +4003,41 @@ fn exporting_images_and_text_through_tools() {
     ok(&mut a, "doc_export_text", json!({ "doc": doc, "path": "a.txt" }));
     assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "Page 1\n\u{c}Page 2\n\u{c}Page 3\n");
     assert!(a.call("doc_export_text", &json!({ "doc": doc, "path": "/etc/x.txt" })).is_err(), "confined to the root");
+}
+
+/// Export ▸ PostScript / EPS: every page into a .ps, one page into an .eps (chosen by the file
+/// name or `format`), refusing what cannot be written as asked.
+#[test]
+fn pages_export_as_postscript_and_eps_through_the_tool() {
+    let dir = workdir("export-postscript");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    let out = ok(&mut a, "doc_export_postscript", json!({ "doc": doc, "path": "all.ps", "dpi": 72 }));
+    assert_eq!((out["format"].as_str(), out["pages"].as_u64()), (Some("ps"), Some(3)));
+    let ps = std::fs::read_to_string(dir.join("all.ps")).unwrap();
+    assert!(ps.starts_with("%!PS-Adobe-3.0\n") && ps.contains("%%Pages: 3\n") && ps.ends_with("%%EOF\n"));
+    assert_eq!(out["bytes"].as_u64(), Some(ps.len() as u64));
+    let out = ok(&mut a, "doc_export_postscript", json!({ "doc": doc, "path": "one.eps", "pages": [2], "dpi": 72 }));
+    assert_eq!(out["format"], "eps");
+    assert!(std::fs::read_to_string(dir.join("one.eps")).unwrap().starts_with("%!PS-Adobe-3.0 EPSF-3.0\n"));
+    assert!(
+        matches!(a.call("doc_export_postscript", &json!({ "doc": doc, "path": "x.eps" })), Err(ToolError::Failed(_))),
+        "EPS is one page, not three"
+    );
+    assert!(matches!(a.call("doc_export_postscript", &json!({ "doc": doc, "path": "x.ps", "format": "pdf" })), Err(ToolError::InvalidArgs(_))));
+    assert!(matches!(a.call("doc_export_postscript", &json!({ "doc": doc, "path": "x.ps", "method": "magic" })), Err(ToolError::InvalidArgs(_))));
+    assert!(!dir.join("x.eps").exists() && !dir.join("x.ps").exists(), "a refused export writes nothing");
+    // Through Ghostscript (when the machine has it) the file is vector PostScript; without it the tool says so.
+    match a.call("doc_export_postscript", &json!({ "doc": doc, "path": "vec.ps", "method": "ghostscript" })) {
+        Ok(_) => {
+            assert!(std::fs::read(dir.join("vec.ps")).unwrap().starts_with(b"%!PS-Adobe"));
+            ok(&mut a, "doc_export_postscript", json!({ "doc": doc, "path": "vec.eps", "pages": [1], "method": "ghostscript" }));
+            assert!(String::from_utf8_lossy(&std::fs::read(dir.join("vec.eps")).unwrap()).contains("EPSF"));
+        }
+        Err(ToolError::Failed(m)) => assert!(m.contains("Ghostscript was not found"), "{m}"),
+        Err(e) => panic!("{e:?}"),
+    }
+    assert!(a.call("doc_export_postscript", &json!({ "doc": doc, "path": "/etc/x.ps" })).is_err(), "confined to the root");
 }
 
 #[test]
